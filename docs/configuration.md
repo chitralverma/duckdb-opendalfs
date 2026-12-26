@@ -212,8 +212,9 @@ forever.
 
 Requests above the limit wait in a queue, in the order they arrive. The wait is
 part of the attempt, so it counts toward the [limit for each
-attempt](#timeout_config). An attempt that waits past its limit fails, and a
-[retry](#retry_config) sends it again at the end of the queue. On a slow link, a
+attempt](#timeout_config). An attempt that waits past its limit fails. A
+[retry](#retry_config) sends it again at the end of the queue, but a
+[write](#timeout_config) can fail without a retry. On a slow link, a
 stat can wait behind large reads until all its attempts fail. To prevent this,
 raise `operation_timeout` or `concurrent_limit`.
 
@@ -234,7 +235,8 @@ a larger file, raise `write.chunk_size`, and raise
 | `min_delay` | `100ms`                | Shortest backoff                                 |
 | `max_delay` | `10s`                  | Longest backoff, before `jitter`                 |
 
-Retries cover transient failures (throttling, connection resets, timeouts).
+Retries cover transient failures: throttling, connection resets and timeouts.
+A [write that times out](#timeout_config) can fail without a retry.
 Permanent errors such as "not found" or "access denied" fail immediately.
 
 A file write uploads up to [`write.concurrent`](#io_config) parts at the same
@@ -261,6 +263,12 @@ The timeouts must be positive. To turn them off, set `enabled` to `false`.
 `io_timeout` limits a whole call, not each wait for data, and parallel reads
 and writes share the link. On a slow link, raise `io_timeout`, or set smaller
 `chunk_size` and `concurrent` values in `io_config`.
+
+A write that reaches `io_timeout` can fail without a retry, because the service
+may already hold part of the data. This can happen at any `write.concurrent`
+value. A file smaller than one part uploads when the file closes, and a timeout
+of that upload always fails the write. On a slow link, raise `io_timeout`. A
+timed-out copy within one service is retried.
 
 A copy within one service can be one call for the whole object. For a large
 copy, raise `io_timeout`, or set `chunk_size` in
